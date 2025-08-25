@@ -20,19 +20,21 @@
 #include <prime/ActionQueueManager.h>
 #include <prime/InterstitialViewController.h>
 
-int64_t InventoryForPopup_set_MaxItemsToUse(auto original, InventoryForPopup* a1, int64_t a2)
+void InventoryForPopup_set_MaxItemsToUse(auto original, InventoryForPopup* a1, int64_t a2)
 {
   if (a1->IsDonationUse && a2 == 50 && Config::Get().extend_donation_slider) {
     const auto max = Config::Get().extend_donation_max;
     if (max > 0) {
       a2 = max;
     } else {
-      return 0;
+      // If configured to disable, set to 0 and return early.
+      original(a1, 0);
+      return;
     }
   }
 
-  int64_t standard = original(a1, a2);
-  return standard;
+  // Property setters in C# are void — call original without expecting a return value.
+  original(a1, a2);
 }
 
 int64_t InventoryForPopup_get_MaxItemsToUse(auto original, InventoryForPopup* a1)
