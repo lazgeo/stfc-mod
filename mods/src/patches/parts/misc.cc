@@ -20,12 +20,9 @@
 #include <prime/ActionQueueManager.h>
 #include <prime/InterstitialViewController.h>
 
-// typedefs matching the managed signature: (InventoryForPopup* this, int64_t value) -> int64_t
-using InventoryForPopup_set_t = int64_t (*)(InventoryForPopup*, int64_t);
-using InventoryForPopup_get_t = int64_t (*)(InventoryForPopup*);
-
-// Setter hook (matches C# `long set_MaxItemsToUse(long)` -> native int64_t)
-int64_t InventoryForPopup_set_MaxItemsToUse(InventoryForPopup_set_t original, InventoryForPopup* a1, int64_t a2)
+// Detour hooks use `auto original` as the first argument (consistent with other hooks in this repo).
+// Setter hook — property setters are native void functions; call original as a setter.
+void InventoryForPopup_set_MaxItemsToUse(auto original, InventoryForPopup* a1, int64_t a2)
 {
   // If this object uses donation mode and the incoming value is 50, replace with configured max
   if (a1->IsDonationUse && a2 == 50 && Config::Get().extend_donation_slider) {
@@ -33,16 +30,17 @@ int64_t InventoryForPopup_set_MaxItemsToUse(InventoryForPopup_set_t original, In
     if (max > 0) {
       a2 = max;
     } else {
-      return 0;
+      original(a1, 0);
+      return;
     }
   }
 
-  int64_t standard = original(a1, a2);
-  return standard;
+  // Call the original setter (void) with the possibly-modified value.
+  original(a1, a2);
 }
 
-// Getter hook (matches C# `long get_MaxItemsToUse()` -> native int64_t)
-int64_t InventoryForPopup_get_MaxItemsToUse(InventoryForPopup_get_t original, InventoryForPopup* a1)
+// Getter hook (returns the current max; keep as int64_t)
+int64_t InventoryForPopup_get_MaxItemsToUse(auto original, InventoryForPopup* a1)
 {
   int64_t standard = original(a1);
   if (/*a1->IsDonationUse && */ standard == 50 && Config::Get().extend_donation_slider) {
