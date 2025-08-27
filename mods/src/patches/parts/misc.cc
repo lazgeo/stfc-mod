@@ -55,6 +55,34 @@ int64_t InventoryForPopup_get_MaxItemsToUse(auto original, InventoryForPopup* a1
   return standard;
 }
 
+// Lifecycle hook: called when InventoryForPopup is constructed/shown/enabled.
+// We use IL2CPP runtime APIs to set the MaxItemsToUse property so we avoid detouring
+// the low-level setter pointer (which can be a trampoline on macOS).
+void InventoryForPopup_OnShow_Hook(auto original, InventoryForPopup* a1)
+{
+  // Call original lifecycle method first so object is initialized.
+  original(a1);
+
+  if (!a1) {
+    return;
+  }
+
+  if (a1->IsDonationUse && Config::Get().extend_donation_slider) {
+    const auto max = Config::Get().extend_donation_max;
+    int64_t set_val = (max > 0) ? max : 0;
+
+    // Use the IL2CPP property helper to invoke the setter safely across platforms.
+    auto helper = il2cpp_get_class_helper("Assembly-CSharp", "Digit.Prime.Inventories", "InventoryForPopup");
+    if (!helper.isValidHelper()) {
+      return;
+    }
+
+    auto prop = helper.GetProperty("MaxItemsToUse");
+    // SetRaw expects a reference to the value; use a local variable.
+    prop.SetRaw(a1, set_val);
+  }
+}
+
 void BundleDataWidget_OnActionButtonPressedCallback(auto original, BundleDataWidget* _this)
 {
   if (_this->CurrentState & BundleDataWidget::ItemState::CooldownTimerOn) {
@@ -70,18 +98,23 @@ void InstallMiscPatches()
   if (!h.isValidHelper()) {
     ErrorMsg::MissingHelper("Digit.Prime.Inventories", "InventoryForPopup");
   } else {
-    auto ptr = h.GetMethod("set_MaxItemsToUse");
-    if (!ptr) {
+    // Instead of detouring the setter directly (fragile on macOS due to thunks/trampolines),
+    // install a hook on a reliable lifecycle method and set the property via the IL2CPP runtime.
+    auto getter_ptr = h.GetMethod("get_MaxItemsToUse");
+    if (!getter_ptr) {
       ErrorMsg::MissingMethod("InventoryForPopup", "get_MaxItemsToUse");
     } else {
-      SPUD_STATIC_DETOUR(ptr, InventoryForPopup_set_MaxItemsToUse);
+      SPUD_STATIC_DETOUR(getter_ptr, InventoryForPopup_get_MaxItemsToUse);
     }
 
-    ptr = h.GetMethod("get_MaxItemsToUse");
-    if (!ptr) {
-      ErrorMsg::MissingMethod("InventoryForPopup", "get_MaxItemsToUse");
-    } else {
-      SPUD_STATIC_DETOUR(ptr, InventoryForPopup_get_MaxItemsToUse);
+    // Install lifecycle hook: try common method names and detour the first one found.
+    const char* lifecycle_names[] = {"Awake", "OnEnable", "Show", "Open", ".ctor", "Start", "Initialize"};
+    for (const auto& name : lifecycle_names) {
+      auto lifecycle_ptr = h.GetMethod(name);
+      if (lifecycle_ptr) {
+        SPUD_STATIC_DETOUR(lifecycle_ptr, InventoryForPopup_OnShow_Hook);
+        break;
+      }
     }
   }
 
